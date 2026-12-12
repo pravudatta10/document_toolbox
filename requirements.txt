@@ -1,0 +1,5 @@
+pymupdf
+pdf2docx
+python-docx
+Pillow
+flask

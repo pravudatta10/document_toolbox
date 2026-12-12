@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document Toolbox</title>
+<script>
+  /* light/dark follows the computer's setting */
+  (function () {
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    const set = () => document.documentElement.setAttribute('data-bs-theme', mq.matches ? 'dark' : 'light');
+    set(); mq.addEventListener('change', set);
+  })();
+</script>
+<!-- Bootstrap is kept inside the project so the app works offline and nothing is loaded from the internet.
+     To use the CDN instead, replace the href with:
+     https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css -->
+<link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
+<style>
+  /* only the few things Bootstrap does not provide */
+  .tool { transition: transform .12s, border-color .12s, box-shadow .12s; }
+  .tool:hover, .tool:focus-visible { transform: translateY(-2px); border-color: var(--bs-primary); box-shadow: var(--bs-box-shadow); outline: none; }
+  .tool .ic { font-size: 1.9rem; line-height: 1; }
+  .drop { border: 2px dashed var(--bs-border-color); border-radius: var(--bs-border-radius-lg); padding: 2.2rem 1rem; text-align: center; cursor: pointer; transition: .15s; }
+  .drop:hover, .drop.over, .drop:focus-visible { border-color: var(--bs-primary); background: var(--bs-primary-bg-subtle); outline: none; }
+  .drop .big-ic { font-size: 2.2rem; }
+  .step-no { width: 1.7rem; height: 1.7rem; flex: none; }
+  .mode label { min-height: 100%; }
+  .row-label { color: var(--bs-secondary-color); }
+  .qv { min-width: 3rem; }
+  .ib { width: 2rem; height: 2rem; padding: 0; line-height: 1; }
+  /* page organizer */
+  .pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .9rem; }
+  .pg { cursor: grab; user-select: none; }
+  .pg.drag { opacity: .4; } .pg.over { outline: 2px solid var(--bs-primary); }
+  .pg.gone { opacity: .4; }
+  .pg .box { height: 190px; display: flex; align-items: center; justify-content: center; background: var(--bs-tertiary-bg); border-radius: var(--bs-border-radius); overflow: hidden; }
+  .pg img { display: block; transition: transform .15s; pointer-events: none; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+</style>
+</head>
+<body class="bg-body-tertiary">
+
+<nav class="navbar bg-body border-bottom">
+  <div class="container">
+    <a class="navbar-brand d-flex align-items-center gap-2 fw-semibold" href="#">
+      <span class="rounded-3 bg-primary text-white d-inline-flex align-items-center justify-content-center" style="width:32px;height:32px">D</span>
+      Document Toolbox
+    </a>
+    <span class="navbar-text small d-none d-md-inline">🔒 Everything runs on this computer</span>
+  </div>
+</nav>
+
+<main class="container py-4">
+
+  <!-- HOME -->
+  <section id="home">
+    <h1 class="h2 fw-bold mb-1">What do you want to do?</h1>
+    <p class="text-body-secondary mb-4">Pick a tool. Choose your file. Done.</p>
+    <div id="groups"></div>
+
+    <div class="card shadow-sm mt-5">
+      <div class="card-body">
+        <h2 class="h6 mb-3">Your finished files</h2>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead><tr class="small text-body-secondary"><th>File</th><th class="d-none d-sm-table-cell">Size</th><th class="d-none d-md-table-cell">Created</th><th></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="text-center text-body-secondary py-3" id="empty">Nothing yet. Finished files will appear here.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TOOL PAGE -->
+  <section id="toolpage" class="d-none mx-auto" style="max-width:820px"></section>
+</main>
+
+<script>
+/* =====================================================================
+   Tool definitions. To add a tool: add one entry here and a handler in tools/handlers.py.
+   ===================================================================== */
+const PDF = 'pdf', IMG = 'image';
+const TOOLS = [
+  { id:'pdf2word', group:'Convert', icon:'📝', title:'PDF to Word', desc:'Make a Word file from a PDF.',
+    endpoint:'/api/convert', accept:PDF, button:'Convert to Word', fields:[
+      { name:'mode', type:'cards', value:'exact', options:[
+        {v:'exact', t:'Exact', d:'Looks identical to the PDF. Text is not editable.'},
+        {v:'editable', t:'Editable', d:'Text can be edited. Layout may differ a little.'}]},
+      { name:'dpi', label:'Image quality', type:'select', value:'300', showWhen:{mode:'exact'}, options:[
+        ['200','200 DPI (smaller file)'],['300','300 DPI (recommended)'],['400','400 DPI (sharper)'],['600','600 DPI (largest)']] } ] },
+
+  { id:'images2pdf', group:'Convert', icon:'🖼️', title:'Images to PDF', desc:'Put photos or scans into one PDF.',
+    endpoint:'/api/tool/images2pdf', accept:IMG, multi:true, button:'Create PDF', fields:[
+      { name:'size', label:'Page size', type:'select', value:'a4', options:[['a4','A4'],['letter','US Letter'],['fit','Same size as the image']] },
+      { name:'margin', label:'Margin', type:'select', value:'none', options:[['none','None'],['small','Small'],['normal','Normal']] } ],
+    hint:'Images keep their original quality. Use the arrows to set the page order.' },
+
+  { id:'pdf2images', group:'Convert', icon:'📷', title:'PDF to images', desc:'Save each page as a PNG or JPG.',
+    endpoint:'/api/tool/pdf2images', accept:PDF, button:'Create images', fields:[
+      { name:'format', label:'Image type', type:'select', value:'png', options:[['png','PNG (best quality)'],['jpg','JPG (smaller files)']] },
+      { name:'dpi', label:'Sharpness', type:'select', value:'150', options:[['100','100 DPI (small)'],['150','150 DPI (normal)'],['200','200 DPI (good)'],['300','300 DPI (print)']] },
+      { name:'pages', label:'Pages (optional)', type:'text', placeholder:'All pages, or for example 1-3,5', help:'Leave empty to use every page.' } ] },
+
+  { id:'compress-image', group:'Make smaller', icon:'🗜️', title:'Compress image', desc:'Shrink a photo to a size in KB.',
+    endpoint:'/api/image/compress', accept:IMG, button:'Compress image', fields:[
+      { name:'mode', type:'cards', value:'target', options:[
+        {v:'target', t:'Target size', d:'Best quality that fits under the size you set.'},
+        {v:'quality', t:'Fixed quality', d:'You choose the quality. Size follows.'}]},
+      { name:'target_kb', label:'Target size (KB)', type:'number', value:'200', min:1, showWhen:{mode:'target'} },
+      { name:'quality', label:'Quality', type:'range', value:'90', min:40, max:100, showWhen:{mode:'quality'} },
+      { name:'format', label:'Save as', type:'select', value:'keep', options:[['keep','Same as original'],['jpeg','JPEG'],['webp','WebP (smaller)'],['png','PNG (lossless)']] },
+      { name:'max_dim', label:'Max width/height (px)', type:'number', placeholder:'Optional', min:16 } ],
+    hint:'Photo orientation and colours are kept. Pixels are only reduced if the size cannot be reached at good quality.' },
+
+  { id:'compress-pdf', group:'Make smaller', icon:'📦', title:'Compress PDF', desc:'Make a PDF smaller, keep it sharp.',
+    endpoint:'/api/pdf/compress', accept:PDF, button:'Compress PDF', fields:[
+      { name:'mode', type:'cards', value:'high', options:[
+        {v:'high', t:'High quality', d:'Looks identical. Best for most files.'},
+        {v:'target', t:'Target size', d:'Best quality under a size in KB.'},
+        {v:'balanced', t:'Balanced', d:'Good for screen and e-mail.'},
+        {v:'small', t:'Smallest', d:'Smallest sensible size.'},
+        {v:'lossless', t:'Lossless', d:'No quality change at all.'},
+        {v:'custom', t:'Custom', d:'Set image DPI and quality yourself.'}]},
+      { name:'target_kb', label:'Target size (KB)', type:'number', value:'200', min:1, showWhen:{mode:'target'} },
+      { name:'dpi', label:'Image DPI', type:'number', value:'150', min:36, max:600, showWhen:{mode:'custom'} },
+      { name:'quality', label:'JPEG quality', type:'range', value:'80', min:40, max:100, showWhen:{mode:'custom'} },
+      { name:'password', label:'Password (only if protected)', type:'password', placeholder:'Leave empty if none', help:'The compressed copy is saved without a password.' } ],
+    hint:'Text and drawings are never touched, so they stay sharp. Only pictures inside the PDF are reduced.' },
+
+  { id:'merge', group:'Organize', icon:'➕', title:'Merge PDFs', desc:'Join several PDFs into one.',
+    endpoint:'/api/tool/merge', accept:PDF, multi:true, minFiles:2, button:'Merge PDFs', fields:[],
+    hint:'Files are joined in the order shown. Use the arrows to change it.' },
+
+  { id:'split', group:'Organize', icon:'✂️', title:'Split PDF', desc:'Cut a PDF into smaller PDFs.',
+    endpoint:'/api/tool/split', accept:PDF, button:'Split PDF', fields:[
+      { name:'mode', type:'cards', value:'each', options:[
+        {v:'each', t:'Every page', d:'One PDF per page.'},
+        {v:'every', t:'Every N pages', d:'For example 5 pages per file.'},
+        {v:'ranges', t:'Custom ranges', d:'You choose, for example 1-3, 4-6.'}]},
+      { name:'n', label:'Pages per file', type:'number', value:'2', min:1, showWhen:{mode:'every'} },
+      { name:'ranges', label:'Page ranges', type:'text', placeholder:'1-3, 4-6, 7-', showWhen:{mode:'ranges'}, help:'Each range becomes its own PDF.' } ],
+    hint:'Several files are delivered together in one ZIP.' },
+
+  { id:'organize', group:'Organize', icon:'🗂️', title:'Rotate, reorder or delete pages', desc:'See every page. Fix it visually.',
+    endpoint:'/api/tool/organize', accept:PDF, custom:'organizer', button:'Save PDF', fields:[] },
+
+  { id:'watermark', group:'Edit and protect', icon:'💧', title:'Add watermark', desc:'Stamp text on every page.',
+    endpoint:'/api/tool/watermark', accept:PDF, button:'Add watermark', fields:[
+      { name:'text', label:'Watermark text', type:'text', value:'CONFIDENTIAL', help:'Letters, numbers and common symbols.' },
+      { name:'layout', label:'Placement', type:'select', value:'center', options:[['center','One big mark in the middle'],['tiled','Repeated across the page']] },
+      { name:'size', label:'Text size', type:'select', value:'60', options:[['36','Small'],['60','Medium'],['90','Large']] },
+      { name:'angle', label:'Direction', type:'select', value:'45', options:[['45','Diagonal'],['0','Straight']] },
+      { name:'color', label:'Colour', type:'select', value:'grey', options:[['grey','Grey'],['red','Red'],['blue','Blue'],['green','Green'],['black','Black']] },
+      { name:'opacity', label:'Strength', type:'range', value:'25', min:5, max:100, suffix:'%' },
+      { name:'pages', label:'Pages (optional)', type:'text', placeholder:'All pages, or for example 1-3,5' } ] },
+
+  { id:'pagenumbers', group:'Edit and protect', icon:'🔢', title:'Add page numbers', desc:'Number the pages of a PDF.',
+    endpoint:'/api/tool/pagenumbers', accept:PDF, button:'Add page numbers', fields:[
+      { name:'position', label:'Position', type:'select', value:'bottom-center', options:[
+        ['bottom-center','Bottom, centre'],['bottom-right','Bottom, right'],['bottom-left','Bottom, left'],
+        ['top-center','Top, centre'],['top-right','Top, right'],['top-left','Top, left']] },
+      { name:'format', label:'Style', type:'select', value:'plain', options:[['plain','1, 2, 3'],['page','Page 1, Page 2'],['of','Page 1 of 10'],['slash','1 / 10']] },
+      { name:'start', label:'Start at', type:'number', value:'1', min:0 },
+      { name:'size', label:'Size', type:'select', value:'11', options:[['9','Small'],['11','Normal'],['14','Large']] },
+      { name:'skip_first', label:'First page', type:'checkbox', text:'Do not number the first page (cover)' } ] },
+
+  { id:'protect', group:'Edit and protect', icon:'🔒', title:'Protect with password', desc:'Lock a PDF so it needs a password.',
+    endpoint:'/api/tool/protect', accept:PDF, button:'Protect PDF', fields:[
+      { name:'password', label:'Password', type:'password', placeholder:'At least 4 characters' },
+      { name:'password2', label:'Repeat password', type:'password' } ],
+    hint:'Uses strong AES-256 encryption. A lost password cannot be recovered.' },
+
+  { id:'unlock', group:'Edit and protect', icon:'🔓', title:'Remove password', desc:'Save a copy that opens without a password.',
+    endpoint:'/api/tool/unlock', accept:PDF, button:'Unlock PDF', fields:[
+      { name:'password', label:'Current password', type:'password', placeholder:'Enter the PDF password' } ],
+    hint:'You need to know the password. Works for e-Aadhaar and other password PDFs.' },
+];
+
+/* ============================ helpers ============================ */
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, attrs = {}, html = '') => { const e = document.createElement(tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); e.innerHTML = html; return e; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = b => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : (b / 1048576).toFixed(2) + ' MB';
+const when = t => new Date(t * 1000).toLocaleString([], {dateStyle:'medium', timeStyle:'short'});
+const okFile = (f, accept) => accept === PDF ? /\.pdf$/i.test(f.name) : /\.(jpe?g|png|webp|bmp|tiff?|gif)$/i.test(f.name);
+let lastName = null;
+
+/* ============================ home ============================ */
+function renderHome() {
+  const box = $('#groups'); box.innerHTML = '';
+  [...new Set(TOOLS.map(t => t.group))].forEach(g => {
+    box.appendChild(el('h2', {class:'h6 text-uppercase text-body-secondary mt-4 mb-2', style:'letter-spacing:.08em'}, esc(g)));
+    const row = el('div', {class:'row g-3'});
+    TOOLS.filter(t => t.group === g).forEach(t => {
+      const col = el('div', {class:'col-12 col-md-6 col-lg-4'});
+      const b = el('button', {class:'tool card h-100 w-100 text-start shadow-sm', type:'button'},
+        `<div class="card-body"><div class="ic">${t.icon}</div><div class="fw-semibold fs-6 mt-2">${esc(t.title)}</div><div class="small text-body-secondary">${esc(t.desc)}</div></div>`);
+      b.onclick = () => { location.hash = t.id; };
+      col.appendChild(b); row.appendChild(col);
+    });
+    box.appendChild(row);
+  });
+}
+
+async function loadFiles() {
+  const list = await (await fetch('/api/files')).json();
+  const tb = $('#rows'); tb.innerHTML = '';
+  $('#empty').style.display = list.length ? 'none' : 'block';
+  for (const f of list) {
+    const tr = el('tr', f.name === lastName ? {class:'table-primary'} : {});
+    tr.innerHTML = `<td class="fw-medium text-break"></td><td class="d-none d-sm-table-cell">${fmt(f.size)}</td><td class="d-none d-md-table-cell">${when(f.modified)}</td>
+      <td class="text-end text-nowrap"><a class="btn btn-primary btn-sm" href="${encodeURI(f.url)}">Download</a> <button class="btn btn-outline-danger btn-sm del" type="button">Delete</button></td>`;
+    tr.firstElementChild.textContent = f.name;
+    $('.del', tr).onclick = async () => {
+      if (!confirm('Delete ' + f.name + '?')) return;
+      await fetch('/api/files/' + encodeURIComponent(f.name), {method:'DELETE'}); loadFiles();
+    };
+    tb.appendChild(tr);
+  }
+}
+
+/* ============================ tool page ============================ */
+function openTool(tool) {
+  $('#home').classList.add('d-none');
+  const page = $('#toolpage'); page.classList.remove('d-none'); page.innerHTML = '';
+  window.scrollTo(0, 0);
+
+  const back = el('button', {class:'btn btn-link px-0 mb-2', type:'button'}, '← All tools'); back.onclick = () => { location.hash = ''; };
+  page.appendChild(back);
+  page.appendChild(el('div', {class:'d-flex align-items-center gap-3 mb-3'},
+    `<div style="font-size:2.2rem;line-height:1">${tool.icon}</div><div><h1 class="h3 mb-0">${esc(tool.title)}</h1><div class="text-body-secondary">${esc(tool.desc)}</div></div>`));
+
+  const card = el('div', {class:'card shadow-sm'}); const body = el('div', {class:'card-body p-3 p-md-4'}); card.appendChild(body); page.appendChild(card);
+  const multi = !!tool.multi, isOrg = tool.custom === 'organizer';
+  const minFiles = tool.minFiles || 1;
+  let files = [], organizer = null;
+  const stepHead = (n, text, extra = '') => el('h2', {class:'h6 d-flex align-items-center gap-2 mb-3 ' + extra},
+    `<span class="step-no rounded-circle bg-primary text-white d-inline-flex align-items-center justify-content-center small">${n}</span>${esc(text)}`);
+
+  /* ---- step 1: files */
+  body.appendChild(stepHead(1, multi ? 'Choose your files' : 'Choose your file'));
+  const kind = tool.accept === PDF ? 'PDF' : 'image';
+  const drop = el('div', {class:'drop', tabindex:'0', role:'button'},
+    `<div class="big-ic">${tool.accept === PDF ? '📄' : '🖼️'}</div><div class="fw-semibold fs-5 mt-1">Click to choose ${multi ? kind + ' files' : 'a ' + kind}, or drop ${multi ? 'them' : 'it'} here</div>
+     <div class="small text-body-secondary">${tool.accept === PDF ? 'PDF files, up to 200 MB' : 'JPG, PNG, WebP, BMP, TIFF or GIF'}</div>`);
+  const input = el('input', {type:'file', hidden:'', accept: tool.accept === PDF ? 'application/pdf,.pdf' : 'image/*'});
+  if (multi) input.multiple = true;
+  drop.appendChild(input);
+  const flist = el('div', {class:'list-group mt-3'});
+  const more = el('button', {class:'btn btn-outline-primary btn-sm mt-2 d-none', type:'button'}, '+ Add more files');
+  body.append(drop, flist, more);
+
+  /* ---- step 2: options */
+  const optBox = el('div'); body.appendChild(optBox);
+  const rows = [];                                   // {f, row}
+  if (tool.fields.length || isOrg) optBox.appendChild(stepHead(2, isOrg ? 'Fix your pages' : 'Choose settings', 'mt-4'));
+
+  tool.fields.forEach(f => {
+    let row;
+    if (f.type === 'cards') {
+      row = el('div', {class:'row g-2 mb-3'});
+      f.options.forEach((o, k) => {
+        const id = `f-${f.name}-${o.v}`;
+        const col = el('div', {class:'mode col-12 col-sm-6'},
+          `<input type="radio" class="btn-check" name="f-${f.name}" id="${id}" value="${o.v}" autocomplete="off">
+           <label class="btn btn-outline-primary text-start w-100 h-100 p-3" for="${id}"><span class="d-block fw-semibold">${esc(o.t)}</span><span class="d-block small opacity-75 fw-normal">${esc(o.d)}</span></label>`);
+        if (o.v === f.value) $('input', col).checked = true;
+        row.appendChild(col);
+      });
+    } else {
+      row = el('div', {class:'row align-items-center mb-3'});
+      const id = 'f-' + f.name;
+      row.appendChild(el('label', {for:id, class:'col-sm-4 col-form-label row-label'}, esc(f.label || '')));
+      const cell = el('div', {class:'col-sm-8'}); row.appendChild(cell);
+      let c;
+      if (f.type === 'select') {
+        c = el('select', {id, class:'form-select'}, f.options.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('')); c.value = f.value;
+      } else if (f.type === 'checkbox') {
+        const w = el('div', {class:'form-check'}); c = el('input', {id, type:'checkbox', class:'form-check-input'});
+        w.append(c, el('label', {class:'form-check-label', for:id}, esc(f.text || ''))); cell.appendChild(w); c = null;
+      } else if (f.type === 'range') {
+        c = el('input', {id, type:'range', class:'form-range'}); c.min = f.min; c.max = f.max; c.value = f.value;
+        const w = el('div', {class:'d-flex align-items-center gap-2'}); const qv = el('b', {class:'qv'}, f.value + (f.suffix || ''));
+        c.oninput = () => { qv.textContent = c.value + (f.suffix || ''); }; w.append(c, qv); cell.appendChild(w); c = null;
+      } else {
+        c = el('input', {id, type:f.type, class:'form-control', autocomplete:'off'});
+        if (f.value !== undefined) c.value = f.value;
+        if (f.placeholder) c.placeholder = f.placeholder;
+        if (f.min !== undefined) c.min = f.min;
+        if (f.max !== undefined) c.max = f.max;
+      }
+      if (c) cell.appendChild(c);
+      if (f.help) cell.appendChild(el('div', {class:'form-text'}, esc(f.help)));
+    }
+    optBox.appendChild(row); rows.push({f, row});
+  });
+  const getVal = name => {
+    const f = tool.fields.find(x => x.name === name);
+    if (f.type === 'cards') { const c = $(`input[name="f-${name}"]:checked`, optBox); return c ? c.value : ''; }
+    const c = $('#f-' + name, optBox); return f.type === 'checkbox' ? (c.checked ? '1' : '') : c.value;
+  };
+  const refresh = () => rows.forEach(({f, row}) => {
+    const show = !f.showWhen || Object.entries(f.showWhen).every(([k, v]) => getVal(k) === v);
+    row.classList.toggle('d-none', !show);
+  });
+  optBox.addEventListener('change', refresh); refresh();
+  if (tool.hint) optBox.appendChild(el('div', {class:'small text-body-secondary mt-2'}, esc(tool.hint)));
+
+  const orgBox = el('div'); if (isOrg) optBox.appendChild(orgBox);
+
+  /* ---- go button + feedback */
+  const go = el('button', {class:'go btn btn-primary btn-lg mt-4 px-5', type:'button', disabled:''}, esc(tool.button)); body.appendChild(go);
+  const prog = el('div', {class:'prog mt-3 d-none'},
+    `<div class="progress" style="height:8px"><div class="progress-bar" role="progressbar" style="width:0"></div></div>
+     <div class="d-flex justify-content-between small text-body-secondary mt-1"><span class="plabel">Uploading…</span><span class="ppct"></span></div>`);
+  const out = el('div'); body.append(prog, out);
+  const showErr = t => { out.innerHTML = ''; out.appendChild(el('div', {class:'err alert alert-danger mt-3 mb-0', role:'alert'}, esc(t))); };
+
+  /* ---- files */
+  const updateGo = () => {
+    const ready = files.length >= minFiles && (!isOrg || (organizer && organizer.some(p => !p.del)));
+    go.disabled = !ready;
+    more.classList.toggle('d-none', !(multi && files.length));
+  };
+  function renderFiles() {
+    flist.innerHTML = '';
+    files.forEach((f, i) => {
+      const r = el('div', {class:'frow list-group-item d-flex align-items-center gap-2'},
+        `<span class="text-body-secondary text-center" style="width:1.4rem">${multi ? i + 1 : '📄'}</span><span class="flex-grow-1 text-truncate fw-medium"></span><small class="text-body-secondary">${fmt(f.size)}</small>`);
+      r.children[1].textContent = f.name;
+      const btn = (txt, title, fn, dis) => { const b = el('button', {class:'ib btn btn-outline-secondary btn-sm', type:'button', title, 'aria-label':title}, txt); b.disabled = !!dis; b.onclick = fn; return b; };
+      if (multi) {
+        r.append(btn('▲', 'Move up', () => { [files[i-1], files[i]] = [files[i], files[i-1]]; renderFiles(); }, i === 0),
+                 btn('▼', 'Move down', () => { [files[i+1], files[i]] = [files[i], files[i+1]]; renderFiles(); }, i === files.length - 1));
+      }
+      r.appendChild(btn('✕', 'Remove', () => { files.splice(i, 1); renderFiles(); if (isOrg) { organizer = null; orgBox.innerHTML = ''; } }));
+      flist.appendChild(r);
+    });
+    updateGo();
+  }
+  function addFiles(list) {
+    out.innerHTML = '';
+    const arr = [...list];
+    if (arr.some(f => !okFile(f, tool.accept))) showErr(tool.accept === PDF ? 'Only PDF files can be used here.' : 'Please choose image files (JPG, PNG, WebP, BMP, TIFF, GIF).');
+    const good = arr.filter(f => okFile(f, tool.accept));
+    if (!good.length) return;
+    files = multi ? files.concat(good) : [good[0]];
+    renderFiles();
+    if (isOrg) loadPages(files[0]);
+  }
+  drop.onclick = () => input.click();
+  drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } };
+  input.onclick = e => e.stopPropagation();
+  input.onchange = () => { addFiles(input.files); input.value = ''; };
+  more.onclick = () => input.click();
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+
+  /* ---- page organizer */
+  async function loadPages(file) {
+    orgBox.innerHTML = '<div class="small text-body-secondary">Loading pages…</div>';
+    const fd = new FormData(); fd.append('file', file);
+    let r = {}, res;
+    try { res = await fetch('/api/pdf/thumbs', {method:'POST', body:fd}); r = await res.json(); } catch (_) { orgBox.innerHTML = ''; showErr('Could not load the pages.'); return; }
+    if (!res.ok) { orgBox.innerHTML = ''; organizer = null; showErr(r.error || 'Could not read this PDF.'); files = []; renderFiles(); return; }
+    if (r.shown < r.pages) { orgBox.innerHTML = ''; showErr(`This PDF has ${r.pages} pages. The page editor shows up to ${r.shown}. Use "Split PDF" first.`); files = []; renderFiles(); return; }
+    organizer = r.thumbs.map((t, i) => ({i, r:0, del:false, t}));
+    drawPages();
+  }
+  function drawPages() {
+    orgBox.innerHTML = '';
+    orgBox.appendChild(el('div', {class:'small text-body-secondary mb-2'}, 'Drag a page to move it. Use the buttons to turn or remove a page.'));
+    const grid = el('div', {class:'pages'}); orgBox.appendChild(grid);
+    let dragFrom = null;
+    organizer.forEach((p, idx) => {
+      const turn = p.r % 180 !== 0;
+      const effW = turn ? p.t.h : p.t.w, effH = turn ? p.t.w : p.t.h;
+      const s = Math.min(130 / effW, 170 / effH, 1.4);
+      const c = el('div', {class:'pg card p-2' + (p.del ? ' gone' : ''), draggable:'true'});
+      c.innerHTML = `<div class="box"><img alt="Page ${p.i + 1}" src="${p.t.src}" style="width:${p.t.w * s}px;height:${p.t.h * s}px;transform:rotate(${p.r}deg)"></div>
+        <div class="lab small text-body-secondary text-center my-1"></div><div class="tb d-flex justify-content-center gap-1"></div>`;
+      $('.lab', c).textContent = p.del ? 'Will be removed' : 'Page ' + (p.i + 1);
+      const tb = $('.tb', c);
+      const mk = (txt, title, fn) => { const b = el('button', {class:'btn btn-outline-secondary btn-sm', type:'button', title, 'aria-label':title}, txt); b.onclick = fn; tb.appendChild(b); };
+      if (!p.del) {
+        mk('↺', 'Turn left',  () => { p.r = (p.r + 270) % 360; drawPages(); });
+        mk('↻', 'Turn right', () => { p.r = (p.r + 90) % 360; drawPages(); });
+        mk('🗑', 'Remove page', () => { p.del = true; drawPages(); });
+      } else {
+        mk('Undo', 'Keep this page', () => { p.del = false; drawPages(); });
+      }
+      c.ondragstart = e => { dragFrom = idx; c.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(idx)); };
+      c.ondragend = () => c.classList.remove('drag');
+      c.ondragover = e => { e.preventDefault(); c.classList.add('over'); };
+      c.ondragleave = () => c.classList.remove('over');
+      c.ondrop = e => { e.preventDefault(); if (dragFrom === null || dragFrom === idx) return; const [m] = organizer.splice(dragFrom, 1); organizer.splice(idx, 0, m); drawPages(); };
+      grid.appendChild(c);
+    });
+    updateGo();
+  }
+
+  /* ---- submit */
+  go.onclick = () => {
+    out.innerHTML = '';
+    const fd = new FormData();
+    const field = tool.endpoint.startsWith('/api/tool/') ? 'files' : 'file';
+    files.forEach(f => fd.append(field, f));
+    rows.forEach(({f, row}) => { if (!row.classList.contains('d-none')) { const v = getVal(f.name); if (v !== '') fd.append(f.name, v); } });
+    if (isOrg) fd.append('plan', JSON.stringify(organizer.filter(p => !p.del).map(p => ({i:p.i, r:p.r}))));
+    const xhr = new XMLHttpRequest(); xhr.open('POST', tool.endpoint);
+    go.disabled = true; prog.classList.remove('d-none');
+    const bar = $('.progress-bar', prog); bar.classList.remove('progress-bar-striped', 'progress-bar-animated'); bar.style.width = '0';
+    $('.plabel', prog).textContent = 'Uploading…'; $('.ppct', prog).textContent = '0%';
+    xhr.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(e.loaded / e.total * 100); bar.style.width = p + '%'; $('.ppct', prog).textContent = p + '%'; } };
+    xhr.upload.onload = () => { bar.classList.add('progress-bar-striped', 'progress-bar-animated'); bar.style.width = '100%'; $('.plabel', prog).textContent = 'Working…'; $('.ppct', prog).textContent = ''; };
+    xhr.onload = () => {
+      prog.classList.add('d-none'); updateGo();
+      let r = {}; try { r = JSON.parse(xhr.responseText); } catch (_) {}
+      if (xhr.status !== 200) { showErr(r.error || 'Something went wrong. Please try again.'); return; }
+      lastName = r.name; showResult(r);
+      const a = el('a', {href:r.url}); document.body.appendChild(a); a.click(); a.remove();
+    };
+    xhr.onerror = () => { prog.classList.add('d-none'); updateGo(); showErr('Cannot reach the app. Is it still running?'); };
+    xhr.send(fd);
+  };
+
+  function showResult(r) {
+    let h = '';
+    if (r.before != null) {
+      const pct = Math.round((1 - r.after / r.before) * 100);
+      h += `<div class="fs-5 fw-bold">${fmt(r.before)} → ${fmt(r.after)} <span class="text-success">${pct > 0 ? '(' + pct + '% smaller)' : ''}</span></div>`;
+      const bits = [];
+      if (r.format) bits.push(r.format);
+      if (r.width) bits.push(`${r.width}×${r.height}px`);
+      if (r.quality) bits.push(`quality ${r.quality}`);
+      if (r.dpi) bits.push(`images at ${r.dpi} DPI`);
+      if (r.lossless === true) bits.push('lossless');
+      if (bits.length) h += `<div class="small text-body-secondary">${esc(bits.join(' · '))}</div>`;
+      if (r.note) h += `<div class="small text-warning-emphasis mt-1">${esc(r.note)}</div>`;
+      if (r.target_met === false) h += `<div class="small text-warning-emphasis mt-1">The target size could not be reached without ruining quality. This is the smallest good result.</div>`;
+      if (r.scaled && r.target_met) h += `<div class="small text-body-secondary">The image was made a little smaller in pixels to reach the target.</div>`;
+    } else {
+      h += `<div class="fs-5 fw-bold">✓ Done: ${esc(r.name)}</div><div class="small text-body-secondary">${fmt(r.size)}${r.seconds != null ? ' · ' + r.seconds + 's' : ''}</div>`;
+      if (r.message) h += `<div class="small text-body-secondary">${esc(r.message)}</div>`;
+    }
+    h += `<div class="d-flex gap-2 mt-3"><a class="btn btn-primary btn-sm" href="${encodeURI(r.url)}">Download again</a><button class="again btn btn-outline-secondary btn-sm" type="button">Do another</button></div>`;
+    out.innerHTML = ''; const box = el('div', {class:'result alert alert-success mt-3 mb-0'}, h); out.appendChild(box);
+    $('.again', box).onclick = () => openTool(tool);
+    box.scrollIntoView({behavior:'smooth', block:'nearest'});
+  }
+}
+
+/* ============================ routing ============================ */
+function route() {
+  const tool = TOOLS.find(t => t.id === location.hash.replace('#', ''));
+  if (tool) { openTool(tool); return; }
+  $('#toolpage').classList.add('d-none'); $('#toolpage').innerHTML = '';
+  $('#home').classList.remove('d-none'); loadFiles();
+}
+window.addEventListener('hashchange', route);
+renderHome(); route();
+</script>
+</body>
+</html>
